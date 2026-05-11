@@ -81,15 +81,15 @@ struct Wrapped(Framed<TcpStream, MyCodec>);
 impl FramerStream for Wrapped {
     type Error = std::io::Error;
 
-    type NextItem = BytesMut;
+    type NextItem<'s> = BytesMut;
 
     fn flush(&mut self) -> impl Future<Output = std::result::Result<(), Self::Error>> {
         self.0.flush()
     }
 
-    fn next(
-        &mut self,
-    ) -> impl Future<Output = Option<std::result::Result<Self::NextItem, Self::Error>>> {
+    fn next<'s>(
+        &'s mut self,
+    ) -> impl Future<Output = Option<std::result::Result<Self::NextItem<'s>, Self::Error>>> {
         self.0.next()
     }
 

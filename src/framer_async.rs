@@ -41,11 +41,15 @@ pub enum FramerError<E> {
 
 pub trait FramerStream: Unpin {
     type Error;
-    type NextItem: AsRef<[u8]>;
+    type NextItem<'s>: AsRef<[u8]>
+    where
+        Self: 's;
 
     fn send(&mut self, item: &[u8]) -> impl Future<Output = Result<(), Self::Error>>;
     fn flush(&mut self) -> impl Future<Output = Result<(), Self::Error>>;
-    fn next(&mut self) -> impl Future<Output = Option<Result<Self::NextItem, Self::Error>>>;
+    fn next<'s>(
+        &'s mut self,
+    ) -> impl Future<Output = Option<Result<Self::NextItem<'s>, Self::Error>>>;
 }
 
 pub struct Framer<TRng, TWebSocketType>
