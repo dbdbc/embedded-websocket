@@ -1,4 +1,4 @@
-use std::convert::Infallible;
+use core::convert::Infallible;
 
 // Clients need a proper random number generator to generate a mask key
 // However, server websockets do not require this and the payload is not masked
