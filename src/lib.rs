@@ -20,7 +20,7 @@ use sha1::{Digest, Sha1};
 
 mod http;
 pub mod random;
-pub use self::http::{read_http_header, WebSocketContext};
+pub use self::http::{WebSocketContext, read_http_header};
 pub use self::random::EmptyRng;
 
 // support for working with discrete websocket frames when using IO streams
@@ -1164,7 +1164,10 @@ Upgrade: websocket
             .server_accept(&ws_key, Some(&sub_protocol), &mut buffer)
             .unwrap();
         let response = std::str::from_utf8(&buffer[..size]).unwrap();
-        assert_eq!("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: chat\r\nSec-WebSocket-Accept: ptPnPeDOTo6khJlzmLhOZSh2tAY=\r\n\r\n", response);
+        assert_eq!(
+            "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: chat\r\nSec-WebSocket-Accept: ptPnPeDOTo6khJlzmLhOZSh2tAY=\r\n\r\n",
+            response
+        );
     }
 
     #[test]

@@ -1,6 +1,5 @@
-use core::{fmt::Debug, ops::Deref, str::Utf8Error};
+use core::{fmt::Debug, str::Utf8Error};
 
-use futures::{Sink, SinkExt, Stream, StreamExt};
 use rand_core::Rng;
 
 use crate::{
@@ -40,6 +39,27 @@ pub enum FramerError<E> {
     RxBufferTooSmall(usize),
 }
 
+pub trait FramerStream: Unpin {
+    type Error;
+    type NextItem: AsRef<[u8]>;
+
+    type Next<'a>: Future<Output = Option<Result<Self::NextItem, Self::Error>>>
+    where
+        Self: 'a;
+
+    type Send<'a, 'b>: Future<Output = Result<(), Self::Error>>
+    where
+        Self: 'a;
+
+    type Flush<'a>: Future<Output = Result<(), Self::Error>>
+    where
+        Self: 'a;
+
+    fn send<'a, 'b>(&'a mut self, item: &'b [u8]) -> Self::Send<'a, 'b>;
+    fn flush(&mut self) -> Self::Flush<'_>;
+    fn next(&mut self) -> Self::Next<'_>;
+}
+
 pub struct Framer<TRng, TWebSocketType>
 where
     TRng: Rng,
@@ -54,10 +74,10 @@ impl<TRng> Framer<TRng, crate::Server>
 where
     TRng: Rng,
 {
-    pub async fn accept<'a, B, E>(
+    pub async fn accept<E>(
         &mut self,
-        stream: &mut (impl Stream<Item = Result<B, E>> + Sink<&'a [u8], Error = E> + Unpin),
-        buffer: &'a mut [u8],
+        stream: &mut impl FramerStream<Error = E>,
+        buffer: &mut [u8],
         websocket_context: &WebSocketContext,
     ) -> Result<(), FramerError<E>> {
         let len = self
@@ -74,15 +94,12 @@ impl<TRng> Framer<TRng, crate::Client>
 where
     TRng: Rng,
 {
-    pub async fn connect<'a, B, E>(
+    pub async fn connect<E>(
         &mut self,
-        stream: &mut (impl Stream<Item = Result<B, E>> + Sink<&'a [u8], Error = E> + Unpin),
-        buffer: &'a mut [u8],
+        stream: &mut impl FramerStream<Error = E>,
+        buffer: &mut [u8],
         websocket_options: &WebSocketOptions<'_>,
-    ) -> Result<Option<WebSocketSubProtocol>, FramerError<E>>
-    where
-        B: AsRef<[u8]>,
-    {
+    ) -> Result<Option<WebSocketSubProtocol>, FramerError<E>> {
         let (tx_len, web_socket_key) = self
             .websocket
             .client_connect(websocket_options, buffer)
@@ -155,10 +172,10 @@ where
         Ok(len)
     }
 
-    pub async fn write<'b, E>(
+    pub async fn write<E>(
         &mut self,
-        tx: &mut (impl Sink<&'b [u8], Error = E> + Unpin),
-        tx_buf: &'b mut [u8],
+        tx: &mut impl FramerStream<Error = E>,
+        tx_buf: &mut [u8],
         message_type: WebSocketSendMessageType,
         end_of_message: bool,
         frame_buf: &[u8],
@@ -176,10 +193,10 @@ where
         Ok(())
     }
 
-    pub async fn close<'b, E>(
+    pub async fn close<E>(
         &mut self,
-        tx: &mut (impl Sink<&'b [u8], Error = E> + Unpin),
-        tx_buf: &'b mut [u8],
+        tx: &mut impl FramerStream<Error = E>,
+        tx_buf: &mut [u8],
         close_status: WebSocketCloseStatusCode,
         status_description: Option<&str>,
     ) -> Result<(), FramerError<E>>
@@ -200,9 +217,9 @@ where
     // of the buffer to be used next time this read function is called. This also applies to
     // any unused bytes read when the connect handshake was made. Therefore it is important that
     // the caller does not clear this buffer between calls or use it for anthing other than reads.
-    pub async fn read<'a, B: Deref<Target = [u8]>, E>(
+    pub async fn read<'a, E>(
         &mut self,
-        stream: &mut (impl Stream<Item = Result<B, E>> + Sink<&'a [u8], Error = E> + Unpin),
+        stream: &mut impl FramerStream<Error = E>,
         buffer: &'a mut [u8],
     ) -> Option<Result<ReadResult<'a>, FramerError<E>>>
     where
@@ -211,15 +228,16 @@ where
         if self.rx_remainder_len == 0 {
             match stream.next().await {
                 Some(Ok(input)) => {
-                    if buffer.len() < input.len() {
-                        return Some(Err(FramerError::RxBufferTooSmall(input.len())));
+                    let input_len = input.as_ref().len();
+                    if buffer.len() < input_len {
+                        return Some(Err(FramerError::RxBufferTooSmall(input_len)));
                     }
 
-                    let rx_start = buffer.len() - input.len();
+                    let rx_start = buffer.len() - input_len;
 
                     // copy to end of buffer
-                    buffer[rx_start..].copy_from_slice(&input);
-                    self.rx_remainder_len = input.len()
+                    buffer[rx_start..].copy_from_slice(input.as_ref());
+                    self.rx_remainder_len = input_len
                 }
                 Some(Err(e)) => {
                     return Some(Err(FramerError::Io(e)));

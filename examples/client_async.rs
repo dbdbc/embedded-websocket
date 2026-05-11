@@ -1,12 +1,14 @@
 use std::error::Error;
 
+use bytes::BytesMut;
+use futures::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio_util::codec::Framed;
 
 use crate::common::MyCodec;
 use embedded_websocket::{
-    framer_async::{Framer, FramerError, ReadResult},
     WebSocketClient, WebSocketCloseStatusCode, WebSocketOptions, WebSocketSendMessageType,
+    framer_async::{Framer, FramerError, FramerStream, ReadResult},
 };
 
 mod common;
@@ -18,7 +20,7 @@ async fn main() -> Result<(), FramerError<impl Error>> {
     let mut buffer = [0u8; 4000];
     let stream = TcpStream::connect(address).await.map_err(FramerError::Io)?;
     let codec = MyCodec::new();
-    let mut stream = Framed::new(stream, codec);
+    let mut stream = Wrapped(Framed::new(stream, codec));
     let websocket = WebSocketClient::new_client(rand::rng());
 
     // initiate a websocket opening handshake
@@ -72,4 +74,30 @@ async fn main() -> Result<(), FramerError<impl Error>> {
 
     println!("closed");
     Ok(())
+}
+
+struct Wrapped(Framed<TcpStream, MyCodec>);
+
+impl FramerStream for Wrapped {
+    type Error = std::io::Error;
+
+    type NextItem = BytesMut;
+
+    type Next<'a> = futures::stream::Next<'a, Framed<TcpStream, MyCodec>>;
+
+    type Send<'a, 'b> = futures::sink::Send<'a, Framed<TcpStream, MyCodec>, &'b [u8]>;
+
+    type Flush<'a> = futures::sink::Flush<'a, Framed<TcpStream, MyCodec>, &'static [u8]>;
+
+    fn send<'a, 'b>(&'a mut self, item: &'b [u8]) -> Self::Send<'a, 'b> {
+        self.0.send(item)
+    }
+
+    fn flush(&mut self) -> Self::Flush<'_> {
+        self.0.flush()
+    }
+
+    fn next(&mut self) -> Self::Next<'_> {
+        self.0.next()
+    }
 }
