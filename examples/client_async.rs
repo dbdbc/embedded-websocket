@@ -83,21 +83,20 @@ impl FramerStream for Wrapped {
 
     type NextItem = BytesMut;
 
-    type Next<'a> = futures::stream::Next<'a, Framed<TcpStream, MyCodec>>;
-
-    type Send<'a, 'b> = futures::sink::Send<'a, Framed<TcpStream, MyCodec>, &'b [u8]>;
-
-    type Flush<'a> = futures::sink::Flush<'a, Framed<TcpStream, MyCodec>, &'static [u8]>;
-
-    fn send<'a, 'b>(&'a mut self, item: &'b [u8]) -> Self::Send<'a, 'b> {
-        self.0.send(item)
-    }
-
-    fn flush(&mut self) -> Self::Flush<'_> {
+    fn flush(&mut self) -> impl Future<Output = std::result::Result<(), Self::Error>> {
         self.0.flush()
     }
 
-    fn next(&mut self) -> Self::Next<'_> {
+    fn next(
+        &mut self,
+    ) -> impl Future<Output = Option<std::result::Result<Self::NextItem, Self::Error>>> {
         self.0.next()
+    }
+
+    fn send<'a, 'b>(
+        &'a mut self,
+        item: &'b [u8],
+    ) -> impl Future<Output = std::result::Result<(), Self::Error>> {
+        self.0.send(item)
     }
 }

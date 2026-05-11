@@ -43,21 +43,9 @@ pub trait FramerStream: Unpin {
     type Error;
     type NextItem: AsRef<[u8]>;
 
-    type Next<'a>: Future<Output = Option<Result<Self::NextItem, Self::Error>>>
-    where
-        Self: 'a;
-
-    type Send<'a, 'b>: Future<Output = Result<(), Self::Error>>
-    where
-        Self: 'a;
-
-    type Flush<'a>: Future<Output = Result<(), Self::Error>>
-    where
-        Self: 'a;
-
-    fn send<'a, 'b>(&'a mut self, item: &'b [u8]) -> Self::Send<'a, 'b>;
-    fn flush(&mut self) -> Self::Flush<'_>;
-    fn next(&mut self) -> Self::Next<'_>;
+    fn send(&mut self, item: &[u8]) -> impl Future<Output = Result<(), Self::Error>>;
+    fn flush(&mut self) -> impl Future<Output = Result<(), Self::Error>>;
+    fn next(&mut self) -> impl Future<Output = Option<Result<Self::NextItem, Self::Error>>>;
 }
 
 pub struct Framer<TRng, TWebSocketType>
